@@ -1,0 +1,20 @@
+name: Pull Request Jobs
+on:
+  pull_request:
+    branches:
+      - "*"
+      - "*/*"
+      - "**"
+
+permissions:
+  contents: read
+
+jobs:
+  fast-checks:
+    uses: ./.github/workflows/fast_checks.yml
+  terraform-docs:
+    needs: [fast-checks]
+    # Pushes the regenerated README back to the PR branch.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/tf-docs.yml
