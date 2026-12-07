@@ -29,8 +29,8 @@ run "defaults_use_aes256" {
   # kms_master_key_id is optional and computed, so a null in config is unknown
   # at plan and random after a mock apply. The key count stands in for it.
   assert {
-    condition     = length(aws_kms_key.this) == 0 && length(data.aws_caller_identity.current) == 0
-    error_message = "Without use_kms, the module should create no KMS key and skip the caller identity lookup"
+    condition     = length(aws_kms_key.this) == 0
+    error_message = "Without use_kms, the module should create no KMS key"
   }
 }
 
@@ -61,6 +61,21 @@ run "kms_requires_principal_arns" {
   ]
 }
 
+run "logs_bucket_policy_requires_statement_list" {
+  command = plan
+
+  variables {
+    logs_bucket_policy = jsonencode({
+      Version   = "2012-10-17"
+      Statement = { Effect = "Allow", Action = "s3:GetObject" }
+    })
+  }
+
+  expect_failures = [
+    var.logs_bucket_policy,
+  ]
+}
+
 # The runs below apply against the mock provider and share state, so each run
 # updates the backend the run before it left behind. The last one turns KMS
 # off again, and the framework destroys everything when the file finishes.
@@ -78,6 +93,61 @@ run "apply_without_kms" {
       aws_s3_bucket_logging.this.target_bucket == aws_s3_bucket.this-logs.id
     )
     error_message = "Access logs for the state bucket should go to the logs bucket"
+  }
+
+  # Buckets with ACLs turned off only take access logs when the bucket policy
+  # lets the logging service write under the target prefix.
+  assert {
+    condition     = aws_s3_bucket_policy.this-logs.bucket == aws_s3_bucket.this-logs.id
+    error_message = "The log delivery policy should attach to the logs bucket"
+  }
+
+  assert {
+    condition = jsondecode(aws_s3_bucket_policy.this-logs.policy).Statement == [{
+      Sid       = "AllowS3ServerAccessLogDelivery"
+      Effect    = "Allow"
+      Principal = { Service = "logging.s3.amazonaws.com" }
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.this-logs.arn}/${aws_s3_bucket_logging.this.target_prefix}*"
+      Condition = {
+        ArnLike      = { "aws:SourceArn" = aws_s3_bucket.this.arn }
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+      }
+    }]
+    error_message = "The logs bucket policy should only let S3 log delivery for the state bucket, from this account, write objects under the logging target prefix"
+  }
+}
+
+run "add_logs_bucket_statements_on_existing_backend" {
+  command = apply
+
+  variables {
+    logs_bucket_policy = jsonencode({
+      Version = "2012-10-17"
+      Statement = [{
+        Sid       = "AllowAuditorRead"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::123456789012:role/auditor" }
+        Action    = "s3:GetObject"
+        Resource  = "*"
+      }]
+    })
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_s3_bucket_policy.this-logs.policy).Statement : s.Sid] == [
+      "AllowS3ServerAccessLogDelivery",
+      "AllowAuditorRead",
+    ]
+    error_message = "The logs bucket policy should keep the log delivery statement and add the statements from logs_bucket_policy after it"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_s3_bucket_policy.this-logs.policy).Statement[1] ==
+      jsondecode(var.logs_bucket_policy).Statement[0]
+    )
+    error_message = "Statements from logs_bucket_policy should reach the logs bucket policy unchanged"
   }
 }
 
@@ -109,7 +179,7 @@ run "enable_kms_on_existing_backend" {
   assert {
     condition = (
       jsondecode(aws_kms_key.this[0].policy).Statement[0].Principal.AWS ==
-      "arn:aws:iam::${data.aws_caller_identity.current[0].account_id}:root"
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
     )
     error_message = "The KMS key policy should give the root of the caller's account full access"
   }

@@ -25,3 +25,14 @@ variable "tags" {
   description = "Tags to apply to the resources"
   default     = {}
 }
+
+variable "logs_bucket_policy" {
+  type        = string
+  description = "A JSON policy document whose statements are added to the logs bucket policy, after the statement that lets S3 write access logs. A bucket holds one policy, so put extra statements here instead of attaching your own aws_s3_bucket_policy to the logs bucket."
+  default     = null
+
+  validation {
+    condition     = var.logs_bucket_policy == null || can(concat([], jsondecode(var.logs_bucket_policy).Statement))
+    error_message = "logs_bucket_policy must be a JSON policy document whose Statement is a list."
+  }
+}
