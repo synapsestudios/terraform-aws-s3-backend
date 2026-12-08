@@ -1,3 +1,11 @@
+data "aws_caller_identity" "current" {}
+
+locals {
+  # S3 writes access logs under this prefix in the logs bucket. The logs
+  # bucket policy grants write access to the same prefix.
+  log_prefix = "log/"
+}
+
 resource "aws_s3_bucket" "this" {
   bucket_prefix = "${var.name_prefix}-tf-state"
   tags          = var.tags
@@ -7,7 +15,7 @@ resource "aws_s3_bucket_logging" "this" {
   bucket = aws_s3_bucket.this.id
 
   target_bucket = aws_s3_bucket.this-logs.id
-  target_prefix = "log/"
+  target_prefix = local.log_prefix
 }
 
 resource "aws_s3_bucket_public_access_block" "this" {

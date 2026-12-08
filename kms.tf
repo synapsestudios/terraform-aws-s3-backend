@@ -1,7 +1,3 @@
-data "aws_caller_identity" "current" {
-  count = var.use_kms ? 1 : 0
-}
-
 locals {
   kms_policy = var.use_kms ? {
     Version = "2012-10-17"
@@ -9,7 +5,7 @@ locals {
       {
         Sid       = "EnableAccountRootKMSAccess"
         Effect    = "Allow"
-        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current[0].account_id}:root" }
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
         Action    = "kms:*"
         Resource  = "*"
       },
